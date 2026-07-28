@@ -6,7 +6,7 @@
 
 set -eo pipefail
 
-SCRIPT_VERSION="2026.07.25.1"
+SCRIPT_VERSION="2026.07.28.1"
 SELF_UPDATE_RESTARTED_ENV="PANBOX_SEARCH_BETA_SCRIPT_SELF_UPDATED"
 SCRIPT_URLS=(
     "https://gh-proxy.org/https://raw.githubusercontent.com/kokojacket/panbox-search-deploy/main/panbox-search-beta.sh"
@@ -825,7 +825,7 @@ write_env_file() {
             env_updated=true
         fi
         if ! grep -q "^OPENILINK_LEASE_TTL=" .env; then
-            echo "OPENILINK_LEASE_TTL=${OPENILINK_LEASE_TTL:-45}" >> .env
+            echo "OPENILINK_LEASE_TTL=${OPENILINK_LEASE_TTL:-75}" >> .env
             env_updated=true
         fi
         if ! grep -q "^OPENILINK_POLL_TIMEOUT_MS=" .env; then
@@ -841,8 +841,22 @@ write_env_file() {
             env_updated=true
         fi
 
+        if grep -q '^OPENILINK_LEASE_TTL=45$' .env; then
+            sed 's/^OPENILINK_LEASE_TTL=45$/OPENILINK_LEASE_TTL=75/' .env > .env.tmp
+            mv .env.tmp .env
+            env_updated=true
+        fi
+        if ! grep -q '^MYSQL_BINLOG_EXPIRE_LOGS_SECONDS=' .env; then
+            echo 'MYSQL_BINLOG_EXPIRE_LOGS_SECONDS=172800' >> .env
+            env_updated=true
+        fi
+        if ! grep -q '^MYSQL_BINLOG_ROW_IMAGE=' .env; then
+            echo 'MYSQL_BINLOG_ROW_IMAGE=MINIMAL' >> .env
+            env_updated=true
+        fi
+
         if [ "$env_updated" = true ]; then
-            success ".env 已补充 OpenIlink Poller 配置。"
+            success ".env 已补充 Poller/MySQL 配置。"
         fi
         return 0
     fi
@@ -859,6 +873,8 @@ CACHE_DRIVER=${CACHE_DRIVER:-redis}
 REDIS_PASSWORD=${REDIS_PASSWORD:-}
 REDIS_SELECT=${REDIS_SELECT:-0}
 REDIS_PREFIX=${REDIS_PREFIX:-panbox-beta:}
+MYSQL_BINLOG_EXPIRE_LOGS_SECONDS=${MYSQL_BINLOG_EXPIRE_LOGS_SECONDS:-172800}
+MYSQL_BINLOG_ROW_IMAGE=${MYSQL_BINLOG_ROW_IMAGE:-MINIMAL}
 APACHE_SERVER_LIMIT=${APACHE_SERVER_LIMIT:-32}
 APACHE_MAX_REQUEST_WORKERS=${APACHE_MAX_REQUEST_WORKERS:-32}
 APACHE_START_SERVERS=${APACHE_START_SERVERS:-4}
@@ -866,7 +882,7 @@ APACHE_MIN_SPARE_SERVERS=${APACHE_MIN_SPARE_SERVERS:-4}
 APACHE_MAX_SPARE_SERVERS=${APACHE_MAX_SPARE_SERVERS:-8}
 OPENILINK_MAX_CONCURRENCY=${OPENILINK_MAX_CONCURRENCY:-300}
 OPENILINK_CLAIM_LIMIT=${OPENILINK_CLAIM_LIMIT:-300}
-OPENILINK_LEASE_TTL=${OPENILINK_LEASE_TTL:-45}
+OPENILINK_LEASE_TTL=${OPENILINK_LEASE_TTL:-75}
 OPENILINK_POLL_TIMEOUT_MS=${OPENILINK_POLL_TIMEOUT_MS:-30000}
 OPENILINK_IDLE_SLEEP=${OPENILINK_IDLE_SLEEP:-3}
 OPENILINK_BACKEND_TIMEOUT=${OPENILINK_BACKEND_TIMEOUT:-120}
@@ -941,6 +957,8 @@ services:
       - --collation-server=utf8mb4_unicode_ci
       - --max_connections=1000
       - --max_allowed_packet=128M
+      - --binlog-expire-logs-seconds=${MYSQL_BINLOG_EXPIRE_LOGS_SECONDS:-172800}
+      - --binlog-row-image=${MYSQL_BINLOG_ROW_IMAGE:-MINIMAL}
 
   openilink-poller:
     image: ${PANBOX_POLLER_IMAGE:-kokojacket/panbox-openilink-poller:beta}
@@ -956,7 +974,7 @@ services:
       - PANBOX_INTERNAL_TOKEN=${PANBOX_INTERNAL_TOKEN:-change-me}
       - OPENILINK_MAX_CONCURRENCY=${OPENILINK_MAX_CONCURRENCY:-300}
       - OPENILINK_CLAIM_LIMIT=${OPENILINK_CLAIM_LIMIT:-300}
-      - OPENILINK_LEASE_TTL=${OPENILINK_LEASE_TTL:-45}
+      - OPENILINK_LEASE_TTL=${OPENILINK_LEASE_TTL:-75}
       - OPENILINK_POLL_TIMEOUT_MS=${OPENILINK_POLL_TIMEOUT_MS:-30000}
       - OPENILINK_IDLE_SLEEP=${OPENILINK_IDLE_SLEEP:-3}
       - OPENILINK_HTTP_TIMEOUT=${OPENILINK_HTTP_TIMEOUT:-45}

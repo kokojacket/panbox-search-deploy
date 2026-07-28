@@ -61,6 +61,8 @@ services:
       - --collation-server=utf8mb4_unicode_ci
       - --max_connections=1000
       - --max_allowed_packet=128M
+      - --binlog-expire-logs-seconds=${MYSQL_BINLOG_EXPIRE_LOGS_SECONDS:-172800}
+      - --binlog-row-image=${MYSQL_BINLOG_ROW_IMAGE:-MINIMAL}
 
   openilink-poller:
     image: ${PANBOX_POLLER_IMAGE:-kokojacket/panbox-openilink-poller:beta}
@@ -76,7 +78,7 @@ services:
       - PANBOX_INTERNAL_TOKEN=${PANBOX_INTERNAL_TOKEN:-change-me}
       - OPENILINK_MAX_CONCURRENCY=${OPENILINK_MAX_CONCURRENCY:-300}
       - OPENILINK_CLAIM_LIMIT=${OPENILINK_CLAIM_LIMIT:-300}
-      - OPENILINK_LEASE_TTL=${OPENILINK_LEASE_TTL:-45}
+      - OPENILINK_LEASE_TTL=${OPENILINK_LEASE_TTL:-75}
       - OPENILINK_POLL_TIMEOUT_MS=${OPENILINK_POLL_TIMEOUT_MS:-30000}
       - OPENILINK_IDLE_SLEEP=${OPENILINK_IDLE_SLEEP:-3}
       - OPENILINK_HTTP_TIMEOUT=${OPENILINK_HTTP_TIMEOUT:-45}

@@ -184,6 +184,11 @@ bash "$SCRIPT_UNDER_TEST" update
 
 grep -q 'image: mysql:8.4' "$INSTALL_DIR/docker-compose.yml"
 grep -q '/opt/panbox-search-beta/mysql-8.4:/var/lib/mysql' "$INSTALL_DIR/docker-compose.yml"
+grep -Fq -- '--binlog-expire-logs-seconds=${MYSQL_BINLOG_EXPIRE_LOGS_SECONDS:-172800}' "$INSTALL_DIR/docker-compose.yml"
+grep -Fq -- '--binlog-row-image=${MYSQL_BINLOG_ROW_IMAGE:-MINIMAL}' "$INSTALL_DIR/docker-compose.yml"
+grep -q '^MYSQL_BINLOG_EXPIRE_LOGS_SECONDS=172800$' "$INSTALL_DIR/.env"
+grep -q '^MYSQL_BINLOG_ROW_IMAGE=MINIMAL$' "$INSTALL_DIR/.env"
+grep -q '^OPENILINK_LEASE_TTL=75$' "$INSTALL_DIR/.env"
 if grep -q 'default-authentication-plugin' "$INSTALL_DIR/docker-compose.yml"; then exit 1; fi
 test -f "$INSTALL_DIR/mysql/ibdata1"
 grep -q '^mysql_version=8.4.10$' "$INSTALL_DIR/mysql-8.4-migration.info"

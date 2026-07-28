@@ -6,7 +6,7 @@
 # ============================================
 
 VERSION="2.0.0"
-SCRIPT_VERSION="2026.07.25.1"
+SCRIPT_VERSION="2026.07.28.1"
 AUTHOR="Kokojacket"
 SELF_UPDATE_RESTARTED_ENV="PANBOX_SEARCH_SCRIPT_SELF_UPDATED"
 SCRIPT_URLS=(
@@ -1066,13 +1066,28 @@ EOF
 PANBOX_INTERNAL_TOKEN=${PANBOX_INTERNAL_TOKEN}
 OPENILINK_MAX_CONCURRENCY=300
 OPENILINK_CLAIM_LIMIT=300
-OPENILINK_LEASE_TTL=45
+OPENILINK_LEASE_TTL=75
 OPENILINK_POLL_TIMEOUT_MS=30000
 OPENILINK_HTTP_TIMEOUT=45
 OPENILINK_IDLE_SLEEP=3
 OPENILINK_BACKEND_TIMEOUT=120
 EOF
             success "已生成 PANBOX_INTERNAL_TOKEN"
+            env_updated=true
+        fi
+
+        if grep -q '^OPENILINK_LEASE_TTL=45$' .env; then
+            sed 's/^OPENILINK_LEASE_TTL=45$/OPENILINK_LEASE_TTL=75/' .env > .env.tmp
+            mv .env.tmp .env
+            env_updated=true
+        fi
+
+        if ! grep -q '^MYSQL_BINLOG_EXPIRE_LOGS_SECONDS=' .env; then
+            echo 'MYSQL_BINLOG_EXPIRE_LOGS_SECONDS=172800' >> .env
+            env_updated=true
+        fi
+        if ! grep -q '^MYSQL_BINLOG_ROW_IMAGE=' .env; then
+            echo 'MYSQL_BINLOG_ROW_IMAGE=MINIMAL' >> .env
             env_updated=true
         fi
 
@@ -1103,6 +1118,10 @@ REDIS_PASSWORD=
 REDIS_SELECT=0
 REDIS_PREFIX=panbox:
 
+# ==================== MySQL Binlog 配置 ====================
+MYSQL_BINLOG_EXPIRE_LOGS_SECONDS=172800
+MYSQL_BINLOG_ROW_IMAGE=MINIMAL
+
 # ==================== Apache Worker 配置 ====================
 APACHE_SERVER_LIMIT=32
 APACHE_MAX_REQUEST_WORKERS=32
@@ -1114,7 +1133,7 @@ APACHE_MAX_SPARE_SERVERS=8
 PANBOX_INTERNAL_TOKEN=$(generate_internal_token)
 OPENILINK_MAX_CONCURRENCY=300
 OPENILINK_CLAIM_LIMIT=300
-OPENILINK_LEASE_TTL=45
+OPENILINK_LEASE_TTL=75
 OPENILINK_POLL_TIMEOUT_MS=30000
 OPENILINK_HTTP_TIMEOUT=45
 OPENILINK_IDLE_SLEEP=3

@@ -14,6 +14,17 @@ chmod +x panbox-search.sh
 
 如果上一次迁移中断，旧 `mysql` 与不完整的 `mysql-8.4` 同时存在且没有迁移标记，再次执行 `./panbox-search.sh update` 或在菜单选择“更新”会自动重试恢复。部分 8.4 目录会重命名为 `mysql-8.4.failed-<时间戳>`，旧目录、物理副本、逻辑备份和错误日志均保留，不会直接删除或把 8.4 指向 5.7 物理目录；若现有 8.4 已具备历史基础表但仅缺少标记，脚本会停止并要求人工核对，避免把新数据回退到旧 5.7。
 
+正式版与 Beta 默认保留最近 48 小时 MySQL binlog，并使用 `MINIMAL` 行镜像减少高频小字段更新的日志放大。可在对应安装目录的 `.env` 中覆盖：
+
+```env
+MYSQL_BINLOG_EXPIRE_LOGS_SECONDS=172800
+MYSQL_BINLOG_ROW_IMAGE=MINIMAL
+```
+
+下次执行 `update` 时，旧安装会自动补齐缺失配置并重建 MySQL 容器使其生效；已有自定义值保持不变。过期清理由 MySQL 原生机制完成，部署脚本不会直接删除 binlog 文件。
+
+OpenIlink Poller 的 worker ID 默认由每个实例自动生成；如自行设置 `OPENILINK_WORKER_ID`，必须保证各实例取值不同，避免破坏租约隔离。
+
 ## 🧪 Beta 测试版部署
 
 Beta 版本已使用 PHP 8.4，并使用独立安装目录、容器名、网络与默认端口，不会覆盖正式版部署。直接运行脚本会显示交互菜单，更新时可自行选择是否备份数据库。
