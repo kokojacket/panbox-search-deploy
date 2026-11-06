@@ -6,7 +6,7 @@
 
 set -eo pipefail
 
-SCRIPT_VERSION="2026.07.28.1"
+SCRIPT_VERSION="2026.11.06.1"
 SELF_UPDATE_RESTARTED_ENV="PANBOX_SEARCH_BETA_SCRIPT_SELF_UPDATED"
 SCRIPT_URLS=(
     "https://gh-proxy.org/https://raw.githubusercontent.com/kokojacket/panbox-search-deploy/main/panbox-search-beta.sh"
@@ -800,6 +800,50 @@ create_directories() {
         "$MYSQL_DATA_DIR" "$PANBOX_DIR/redis"
 }
 
+# 按服务器内存选择 MySQL InnoDB 缓冲池大小
+recommended_mysql_buffer_pool_size() {
+    local memory_mb
+    memory_mb="$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)"
+    memory_mb="${memory_mb:-0}"
+    if [ "$memory_mb" -gt 0 ] && [ "$memory_mb" -le 1536 ]; then
+        echo "128M"
+    elif [ "$memory_mb" -gt 0 ] && [ "$memory_mb" -le 3072 ]; then
+        echo "256M"
+    elif [ "$memory_mb" -gt 0 ] && [ "$memory_mb" -le 6144 ]; then
+        echo "512M"
+    elif [ "$memory_mb" -gt 0 ]; then
+        echo "1G"
+    else
+        echo "128M"
+    fi
+}
+
+# 旧版本固定写入 32 个 Apache worker；未自定义过的部署改为 auto，由镜像按内存选择档位。
+# 同时补齐 MySQL 缓冲池与 Poller 回调并发配置。有改动时返回 0。
+apply_low_memory_defaults() {
+    local changed=1
+    if grep -qx 'APACHE_SERVER_LIMIT=32' .env && grep -qx 'APACHE_MAX_REQUEST_WORKERS=32' .env \
+        && grep -qx 'APACHE_START_SERVERS=4' .env && grep -qx 'APACHE_MIN_SPARE_SERVERS=4' .env \
+        && grep -qx 'APACHE_MAX_SPARE_SERVERS=8' .env; then
+        sed -e 's/^APACHE_SERVER_LIMIT=32$/APACHE_SERVER_LIMIT=auto/' \
+            -e 's/^APACHE_MAX_REQUEST_WORKERS=32$/APACHE_MAX_REQUEST_WORKERS=auto/' \
+            -e 's/^APACHE_START_SERVERS=4$/APACHE_START_SERVERS=auto/' \
+            -e 's/^APACHE_MIN_SPARE_SERVERS=4$/APACHE_MIN_SPARE_SERVERS=auto/' \
+            -e 's/^APACHE_MAX_SPARE_SERVERS=8$/APACHE_MAX_SPARE_SERVERS=auto/' .env > .env.tmp
+        mv .env.tmp .env
+        changed=0
+    fi
+    if ! grep -q '^MYSQL_INNODB_BUFFER_POOL_SIZE=' .env; then
+        echo "MYSQL_INNODB_BUFFER_POOL_SIZE=$(recommended_mysql_buffer_pool_size)" >> .env
+        changed=0
+    fi
+    if ! grep -q '^OPENILINK_BACKEND_CONCURRENCY=' .env; then
+        echo 'OPENILINK_BACKEND_CONCURRENCY=8' >> .env
+        changed=0
+    fi
+    return $changed
+}
+
 write_env_file() {
     cd "$PANBOX_DIR"
 
@@ -854,6 +898,9 @@ write_env_file() {
             echo 'MYSQL_BINLOG_ROW_IMAGE=MINIMAL' >> .env
             env_updated=true
         fi
+        if apply_low_memory_defaults; then
+            env_updated=true
+        fi
 
         if [ "$env_updated" = true ]; then
             success ".env 已补充 Poller/MySQL 配置。"
@@ -875,12 +922,14 @@ REDIS_SELECT=${REDIS_SELECT:-0}
 REDIS_PREFIX=${REDIS_PREFIX:-panbox-beta:}
 MYSQL_BINLOG_EXPIRE_LOGS_SECONDS=${MYSQL_BINLOG_EXPIRE_LOGS_SECONDS:-172800}
 MYSQL_BINLOG_ROW_IMAGE=${MYSQL_BINLOG_ROW_IMAGE:-MINIMAL}
-APACHE_SERVER_LIMIT=${APACHE_SERVER_LIMIT:-32}
-APACHE_MAX_REQUEST_WORKERS=${APACHE_MAX_REQUEST_WORKERS:-32}
-APACHE_START_SERVERS=${APACHE_START_SERVERS:-4}
-APACHE_MIN_SPARE_SERVERS=${APACHE_MIN_SPARE_SERVERS:-4}
-APACHE_MAX_SPARE_SERVERS=${APACHE_MAX_SPARE_SERVERS:-8}
+MYSQL_INNODB_BUFFER_POOL_SIZE=${MYSQL_INNODB_BUFFER_POOL_SIZE:-$(recommended_mysql_buffer_pool_size)}
+APACHE_SERVER_LIMIT=${APACHE_SERVER_LIMIT:-auto}
+APACHE_MAX_REQUEST_WORKERS=${APACHE_MAX_REQUEST_WORKERS:-auto}
+APACHE_START_SERVERS=${APACHE_START_SERVERS:-auto}
+APACHE_MIN_SPARE_SERVERS=${APACHE_MIN_SPARE_SERVERS:-auto}
+APACHE_MAX_SPARE_SERVERS=${APACHE_MAX_SPARE_SERVERS:-auto}
 OPENILINK_MAX_CONCURRENCY=${OPENILINK_MAX_CONCURRENCY:-300}
+OPENILINK_BACKEND_CONCURRENCY=${OPENILINK_BACKEND_CONCURRENCY:-8}
 OPENILINK_CLAIM_LIMIT=${OPENILINK_CLAIM_LIMIT:-300}
 OPENILINK_LEASE_TTL=${OPENILINK_LEASE_TTL:-75}
 OPENILINK_POLL_TIMEOUT_MS=${OPENILINK_POLL_TIMEOUT_MS:-30000}
@@ -921,11 +970,13 @@ services:
       - REDIS_PREFIX=${REDIS_PREFIX:-panbox-beta:}
       - PANBOX_INTERNAL_TOKEN=${PANBOX_INTERNAL_TOKEN:-change-me}
       - OPENILINK_MONITOR_ENABLED=false
-      - APACHE_SERVER_LIMIT=${APACHE_SERVER_LIMIT:-32}
-      - APACHE_MAX_REQUEST_WORKERS=${APACHE_MAX_REQUEST_WORKERS:-32}
-      - APACHE_START_SERVERS=${APACHE_START_SERVERS:-4}
-      - APACHE_MIN_SPARE_SERVERS=${APACHE_MIN_SPARE_SERVERS:-4}
-      - APACHE_MAX_SPARE_SERVERS=${APACHE_MAX_SPARE_SERVERS:-8}
+      - APACHE_SERVER_LIMIT=${APACHE_SERVER_LIMIT:-auto}
+      - APACHE_MAX_REQUEST_WORKERS=${APACHE_MAX_REQUEST_WORKERS:-auto}
+      - APACHE_START_SERVERS=${APACHE_START_SERVERS:-auto}
+      - APACHE_MIN_SPARE_SERVERS=${APACHE_MIN_SPARE_SERVERS:-auto}
+      - APACHE_MAX_SPARE_SERVERS=${APACHE_MAX_SPARE_SERVERS:-auto}
+      - APACHE_KEEPALIVE_TIMEOUT=${APACHE_KEEPALIVE_TIMEOUT:-2}
+      - PHP_MEMORY_LIMIT=${PHP_MEMORY_LIMIT:-256M}
     volumes:
       - /opt/panbox-search-beta/app/runtime:/var/www/html/runtime
       - /opt/panbox-search-beta/app/data:/var/www/html/data
@@ -937,6 +988,11 @@ services:
     networks:
       - panbox-search-beta-network
     restart: unless-stopped
+    logging: &default-logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   mysql:
     image: mysql:8.4
@@ -952,11 +1008,18 @@ services:
     networks:
       - panbox-search-beta-network
     restart: unless-stopped
+    logging: *default-logging
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
-      - --max_connections=1000
+      - --max_connections=${MYSQL_MAX_CONNECTIONS:-200}
       - --max_allowed_packet=128M
+      - --performance-schema=${MYSQL_PERFORMANCE_SCHEMA:-OFF}
+      - --innodb-buffer-pool-size=${MYSQL_INNODB_BUFFER_POOL_SIZE:-128M}
+      - --innodb-log-buffer-size=16M
+      - --innodb-flush-log-at-trx-commit=${MYSQL_INNODB_FLUSH_LOG_AT_TRX_COMMIT:-1}
+      - --temptable-max-ram=${MYSQL_TEMPTABLE_MAX_RAM:-64M}
+      - --skip-name-resolve
       - --binlog-expire-logs-seconds=${MYSQL_BINLOG_EXPIRE_LOGS_SECONDS:-172800}
       - --binlog-row-image=${MYSQL_BINLOG_ROW_IMAGE:-MINIMAL}
 
@@ -979,21 +1042,23 @@ services:
       - OPENILINK_IDLE_SLEEP=${OPENILINK_IDLE_SLEEP:-3}
       - OPENILINK_HTTP_TIMEOUT=${OPENILINK_HTTP_TIMEOUT:-45}
       - OPENILINK_BACKEND_TIMEOUT=${OPENILINK_BACKEND_TIMEOUT:-120}
+      - OPENILINK_BACKEND_CONCURRENCY=${OPENILINK_BACKEND_CONCURRENCY:-8}
     depends_on:
       - app
       - mysql
     networks:
       - panbox-search-beta-network
     restart: unless-stopped
+    logging: *default-logging
 
   redis:
     image: redis:7-alpine
     container_name: panbox-search-beta-redis
     command: >
       sh -c "if [ -n \"$${REDIS_PASSWORD}\" ]; then
-      redis-server --appendonly yes --requirepass \"$${REDIS_PASSWORD}\";
+      redis-server --appendonly yes --maxmemory ${REDIS_MAXMEMORY:-128mb} --maxmemory-policy volatile-lru --requirepass \"$${REDIS_PASSWORD}\";
       else
-      redis-server --appendonly yes;
+      redis-server --appendonly yes --maxmemory ${REDIS_MAXMEMORY:-128mb} --maxmemory-policy volatile-lru;
       fi"
     environment:
       - REDIS_PASSWORD=${REDIS_PASSWORD:-}
@@ -1002,6 +1067,7 @@ services:
     networks:
       - panbox-search-beta-network
     restart: unless-stopped
+    logging: *default-logging
 
 networks:
   panbox-search-beta-network:

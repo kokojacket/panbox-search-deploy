@@ -25,6 +25,30 @@ MYSQL_BINLOG_ROW_IMAGE=MINIMAL
 
 OpenIlink Poller 的 worker ID 默认由每个实例自动生成；如自行设置 `OPENILINK_WORKER_ID`，必须保证各实例取值不同，避免破坏租约隔离。
 
+### 小内存服务器（2 核 2G）
+
+默认配置已按小内存服务器调优，安装或更新时自动生效：
+
+- **应用容器**：Apache worker 为 `auto`，按内存选择 10（≤1.5G）、20（≤3G）或 32 个；PHP `memory_limit` 默认 256M。
+- **MySQL**：关闭 `performance_schema`，`max_connections=200`，内部临时表内存封顶 64M；InnoDB 缓冲池由脚本按内存写入 `.env`。
+- **Redis**：缓存上限 128mb。
+- **Poller**：同时转发给 PHP 的消息最多 8 条。
+
+需要调整时在 `.env` 中覆盖：
+
+```env
+APACHE_MAX_REQUEST_WORKERS=16
+APACHE_SERVER_LIMIT=16
+PHP_MEMORY_LIMIT=256M
+MYSQL_INNODB_BUFFER_POOL_SIZE=256M
+REDIS_MAXMEMORY=128mb
+OPENILINK_BACKEND_CONCURRENCY=8
+# 磁盘较慢时可设为 2：减少每次提交的磁盘刷写，代价是主机断电时可能丢失最近 1 秒写入
+MYSQL_INNODB_FLUSH_LOG_AT_TRX_COMMIT=1
+```
+
+更新时，旧版本固定写入的 `APACHE_*=32/32/4/4/8` 默认值会自动改为 `auto`，自定义过的数值保持不变。
+
 ## 🧪 Beta 测试版部署
 
 Beta 版本已使用 PHP 8.4，并使用独立安装目录、容器名、网络与默认端口，不会覆盖正式版部署。直接运行脚本会显示交互菜单，更新时可自行选择是否备份数据库。

@@ -25,11 +25,13 @@ services:
       - REDIS_PREFIX=${REDIS_PREFIX:-panbox-beta:}
       - PANBOX_INTERNAL_TOKEN=${PANBOX_INTERNAL_TOKEN:-change-me}
       - OPENILINK_MONITOR_ENABLED=false
-      - APACHE_SERVER_LIMIT=${APACHE_SERVER_LIMIT:-32}
-      - APACHE_MAX_REQUEST_WORKERS=${APACHE_MAX_REQUEST_WORKERS:-32}
-      - APACHE_START_SERVERS=${APACHE_START_SERVERS:-4}
-      - APACHE_MIN_SPARE_SERVERS=${APACHE_MIN_SPARE_SERVERS:-4}
-      - APACHE_MAX_SPARE_SERVERS=${APACHE_MAX_SPARE_SERVERS:-8}
+      - APACHE_SERVER_LIMIT=${APACHE_SERVER_LIMIT:-auto}
+      - APACHE_MAX_REQUEST_WORKERS=${APACHE_MAX_REQUEST_WORKERS:-auto}
+      - APACHE_START_SERVERS=${APACHE_START_SERVERS:-auto}
+      - APACHE_MIN_SPARE_SERVERS=${APACHE_MIN_SPARE_SERVERS:-auto}
+      - APACHE_MAX_SPARE_SERVERS=${APACHE_MAX_SPARE_SERVERS:-auto}
+      - APACHE_KEEPALIVE_TIMEOUT=${APACHE_KEEPALIVE_TIMEOUT:-2}
+      - PHP_MEMORY_LIMIT=${PHP_MEMORY_LIMIT:-256M}
     volumes:
       - /opt/panbox-search-beta/app/runtime:/var/www/html/runtime
       - /opt/panbox-search-beta/app/data:/var/www/html/data
@@ -41,6 +43,11 @@ services:
     networks:
       - panbox-search-beta-network
     restart: unless-stopped
+    logging: &default-logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   mysql:
     image: mysql:8.4
@@ -56,11 +63,18 @@ services:
     networks:
       - panbox-search-beta-network
     restart: unless-stopped
+    logging: *default-logging
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
-      - --max_connections=1000
+      - --max_connections=${MYSQL_MAX_CONNECTIONS:-200}
       - --max_allowed_packet=128M
+      - --performance-schema=${MYSQL_PERFORMANCE_SCHEMA:-OFF}
+      - --innodb-buffer-pool-size=${MYSQL_INNODB_BUFFER_POOL_SIZE:-128M}
+      - --innodb-log-buffer-size=16M
+      - --innodb-flush-log-at-trx-commit=${MYSQL_INNODB_FLUSH_LOG_AT_TRX_COMMIT:-1}
+      - --temptable-max-ram=${MYSQL_TEMPTABLE_MAX_RAM:-64M}
+      - --skip-name-resolve
       - --binlog-expire-logs-seconds=${MYSQL_BINLOG_EXPIRE_LOGS_SECONDS:-172800}
       - --binlog-row-image=${MYSQL_BINLOG_ROW_IMAGE:-MINIMAL}
 
@@ -83,21 +97,23 @@ services:
       - OPENILINK_IDLE_SLEEP=${OPENILINK_IDLE_SLEEP:-3}
       - OPENILINK_HTTP_TIMEOUT=${OPENILINK_HTTP_TIMEOUT:-45}
       - OPENILINK_BACKEND_TIMEOUT=${OPENILINK_BACKEND_TIMEOUT:-120}
+      - OPENILINK_BACKEND_CONCURRENCY=${OPENILINK_BACKEND_CONCURRENCY:-8}
     depends_on:
       - app
       - mysql
     networks:
       - panbox-search-beta-network
     restart: unless-stopped
+    logging: *default-logging
 
   redis:
     image: redis:7-alpine
     container_name: panbox-search-beta-redis
     command: >
       sh -c "if [ -n \"$${REDIS_PASSWORD}\" ]; then
-      redis-server --appendonly yes --requirepass \"$${REDIS_PASSWORD}\";
+      redis-server --appendonly yes --maxmemory ${REDIS_MAXMEMORY:-128mb} --maxmemory-policy volatile-lru --requirepass \"$${REDIS_PASSWORD}\";
       else
-      redis-server --appendonly yes;
+      redis-server --appendonly yes --maxmemory ${REDIS_MAXMEMORY:-128mb} --maxmemory-policy volatile-lru;
       fi"
     environment:
       - REDIS_PASSWORD=${REDIS_PASSWORD:-}
@@ -106,6 +122,7 @@ services:
     networks:
       - panbox-search-beta-network
     restart: unless-stopped
+    logging: *default-logging
 
 networks:
   panbox-search-beta-network:

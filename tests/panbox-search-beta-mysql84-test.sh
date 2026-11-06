@@ -189,6 +189,11 @@ grep -Fq -- '--binlog-row-image=${MYSQL_BINLOG_ROW_IMAGE:-MINIMAL}' "$INSTALL_DI
 grep -q '^MYSQL_BINLOG_EXPIRE_LOGS_SECONDS=172800$' "$INSTALL_DIR/.env"
 grep -q '^MYSQL_BINLOG_ROW_IMAGE=MINIMAL$' "$INSTALL_DIR/.env"
 grep -q '^OPENILINK_LEASE_TTL=75$' "$INSTALL_DIR/.env"
+grep -Eq '^MYSQL_INNODB_BUFFER_POOL_SIZE=(128M|256M|512M|1G)$' "$INSTALL_DIR/.env"
+grep -q '^OPENILINK_BACKEND_CONCURRENCY=8$' "$INSTALL_DIR/.env"
+grep -Fq -- '- APACHE_MAX_REQUEST_WORKERS=${APACHE_MAX_REQUEST_WORKERS:-auto}' "$INSTALL_DIR/docker-compose.yml"
+grep -Fq -- '--performance-schema=${MYSQL_PERFORMANCE_SCHEMA:-OFF}' "$INSTALL_DIR/docker-compose.yml"
+grep -Fq -- '- OPENILINK_BACKEND_CONCURRENCY=${OPENILINK_BACKEND_CONCURRENCY:-8}' "$INSTALL_DIR/docker-compose.yml"
 if grep -q 'default-authentication-plugin' "$INSTALL_DIR/docker-compose.yml"; then exit 1; fi
 test -f "$INSTALL_DIR/mysql/ibdata1"
 grep -q '^mysql_version=8.4.10$' "$INSTALL_DIR/mysql-8.4-migration.info"

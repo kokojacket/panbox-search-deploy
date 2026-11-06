@@ -2,6 +2,17 @@
 
 本文件记录 `deploy` 子仓库的主要变更（含未提交代码）。
 
+## [Unreleased] - 2026-11-06
+
+### Changed
+- 面向 2 核 2G 等小内存服务器调优：MySQL 关闭 `performance_schema`、`max_connections` 由 1000 降为 200、内部临时表内存封顶 64M、`innodb_log_buffer_size` 降为 16M并跳过客户端反向 DNS；InnoDB 缓冲池改为可配置，一键脚本按服务器内存写入 `MYSQL_INNODB_BUFFER_POOL_SIZE`（≤1.5G 128M、≤3G 256M、≤6G 512M、更大 1G）。
+- Apache worker 默认改为 `auto`，由镜像按内存选择 10/20/32 档；更新时把旧版固定写入的 `32/32/4/4/8` 默认值自动迁移为 `auto`，自定义数值保持不变。
+- Redis 增加 `maxmemory`（默认 128mb，`REDIS_MAXMEMORY` 可调）与 `volatile-lru` 淘汰策略，避免缓存无限增长。
+- OpenIlink Poller 新增 `OPENILINK_BACKEND_CONCURRENCY`（默认 8），限制同时转发给 PHP 的消息数，避免机器人消息高峰占满 Apache worker；旧 `.env` 更新时自动补齐。
+- 全部容器日志改为 json-file 轮转（单文件 10M，保留 3 个），避免容器日志写满磁盘。
+- 新增可选 `MYSQL_INNODB_FLUSH_LOG_AT_TRX_COMMIT`（默认 1，与之前一致），磁盘较慢的服务器可改为 2。
+- 正式版与 Beta 部署脚本版本升级到 `2026.11.06.1`。
+
 ## [Unreleased] - 2026-07-28
 
 ### Fixed

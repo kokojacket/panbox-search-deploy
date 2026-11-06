@@ -6,7 +6,7 @@
 # ============================================
 
 VERSION="2.0.0"
-SCRIPT_VERSION="2026.07.28.1"
+SCRIPT_VERSION="2026.11.06.1"
 AUTHOR="Kokojacket"
 SELF_UPDATE_RESTARTED_ENV="PANBOX_SEARCH_SCRIPT_SELF_UPDATED"
 SCRIPT_URLS=(
@@ -997,6 +997,50 @@ generate_internal_token() {
     date +%s%N | sha256sum | awk '{print $1}'
 }
 
+# 按服务器内存选择 MySQL InnoDB 缓冲池大小
+recommended_mysql_buffer_pool_size() {
+    local memory_mb
+    memory_mb="$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)"
+    memory_mb="${memory_mb:-0}"
+    if [ "$memory_mb" -gt 0 ] && [ "$memory_mb" -le 1536 ]; then
+        echo "128M"
+    elif [ "$memory_mb" -gt 0 ] && [ "$memory_mb" -le 3072 ]; then
+        echo "256M"
+    elif [ "$memory_mb" -gt 0 ] && [ "$memory_mb" -le 6144 ]; then
+        echo "512M"
+    elif [ "$memory_mb" -gt 0 ]; then
+        echo "1G"
+    else
+        echo "128M"
+    fi
+}
+
+# 旧版本固定写入 32 个 Apache worker；未自定义过的部署改为 auto，由镜像按内存选择档位。
+# 同时补齐 MySQL 缓冲池与 Poller 回调并发配置。有改动时返回 0。
+apply_low_memory_defaults() {
+    local changed=1
+    if grep -qx 'APACHE_SERVER_LIMIT=32' .env && grep -qx 'APACHE_MAX_REQUEST_WORKERS=32' .env \
+        && grep -qx 'APACHE_START_SERVERS=4' .env && grep -qx 'APACHE_MIN_SPARE_SERVERS=4' .env \
+        && grep -qx 'APACHE_MAX_SPARE_SERVERS=8' .env; then
+        sed -e 's/^APACHE_SERVER_LIMIT=32$/APACHE_SERVER_LIMIT=auto/' \
+            -e 's/^APACHE_MAX_REQUEST_WORKERS=32$/APACHE_MAX_REQUEST_WORKERS=auto/' \
+            -e 's/^APACHE_START_SERVERS=4$/APACHE_START_SERVERS=auto/' \
+            -e 's/^APACHE_MIN_SPARE_SERVERS=4$/APACHE_MIN_SPARE_SERVERS=auto/' \
+            -e 's/^APACHE_MAX_SPARE_SERVERS=8$/APACHE_MAX_SPARE_SERVERS=auto/' .env > .env.tmp
+        mv .env.tmp .env
+        changed=0
+    fi
+    if ! grep -q '^MYSQL_INNODB_BUFFER_POOL_SIZE=' .env; then
+        echo "MYSQL_INNODB_BUFFER_POOL_SIZE=$(recommended_mysql_buffer_pool_size)" >> .env
+        changed=0
+    fi
+    if ! grep -q '^OPENILINK_BACKEND_CONCURRENCY=' .env; then
+        echo 'OPENILINK_BACKEND_CONCURRENCY=8' >> .env
+        changed=0
+    fi
+    return $changed
+}
+
 configure_env() {
     info "配置环境变量..."
     cd "${PANBOX_DIR}"
@@ -1047,11 +1091,12 @@ EOF
             cat >> .env <<EOF
 
 # ==================== Apache Worker 配置 ====================
-APACHE_SERVER_LIMIT=32
-APACHE_MAX_REQUEST_WORKERS=32
-APACHE_START_SERVERS=4
-APACHE_MIN_SPARE_SERVERS=4
-APACHE_MAX_SPARE_SERVERS=8
+# auto 表示由镜像按服务器内存选择 worker 数量
+APACHE_SERVER_LIMIT=auto
+APACHE_MAX_REQUEST_WORKERS=auto
+APACHE_START_SERVERS=auto
+APACHE_MIN_SPARE_SERVERS=auto
+APACHE_MAX_SPARE_SERVERS=auto
 EOF
             success "已补全 Apache Worker 配置"
             env_updated=true
@@ -1090,6 +1135,10 @@ EOF
             echo 'MYSQL_BINLOG_ROW_IMAGE=MINIMAL' >> .env
             env_updated=true
         fi
+        if apply_low_memory_defaults; then
+            info "已按服务器内存补齐 Apache/MySQL/Poller 资源配置"
+            env_updated=true
+        fi
 
         if [ "$env_updated" = true ]; then
             info ".env 配置已更新"
@@ -1118,20 +1167,24 @@ REDIS_PASSWORD=
 REDIS_SELECT=0
 REDIS_PREFIX=panbox:
 
-# ==================== MySQL Binlog 配置 ====================
+# ==================== MySQL 配置 ====================
 MYSQL_BINLOG_EXPIRE_LOGS_SECONDS=172800
 MYSQL_BINLOG_ROW_IMAGE=MINIMAL
+# 按服务器内存自动选择，可手动调整
+MYSQL_INNODB_BUFFER_POOL_SIZE=$(recommended_mysql_buffer_pool_size)
 
 # ==================== Apache Worker 配置 ====================
-APACHE_SERVER_LIMIT=32
-APACHE_MAX_REQUEST_WORKERS=32
-APACHE_START_SERVERS=4
-APACHE_MIN_SPARE_SERVERS=4
-APACHE_MAX_SPARE_SERVERS=8
+# auto 表示由镜像按服务器内存选择 worker 数量
+APACHE_SERVER_LIMIT=auto
+APACHE_MAX_REQUEST_WORKERS=auto
+APACHE_START_SERVERS=auto
+APACHE_MIN_SPARE_SERVERS=auto
+APACHE_MAX_SPARE_SERVERS=auto
 
 # ==================== OpenIlink Poller 配置 ====================
 PANBOX_INTERNAL_TOKEN=$(generate_internal_token)
 OPENILINK_MAX_CONCURRENCY=300
+OPENILINK_BACKEND_CONCURRENCY=8
 OPENILINK_CLAIM_LIMIT=300
 OPENILINK_LEASE_TTL=75
 OPENILINK_POLL_TIMEOUT_MS=30000
