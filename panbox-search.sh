@@ -6,7 +6,7 @@
 # ============================================
 
 VERSION="2.0.0"
-SCRIPT_VERSION="2026.11.06.1"
+SCRIPT_VERSION="2026.11.07.1"
 AUTHOR="Kokojacket"
 SELF_UPDATE_RESTARTED_ENV="PANBOX_SEARCH_SCRIPT_SELF_UPDATED"
 SCRIPT_URLS=(
@@ -809,6 +809,17 @@ migrate_mysql_57_to_84() {
     success "MySQL 5.7 数据已迁移到 ${target_version}，旧目录和恢复备份均已保留"
 }
 
+# PHP 低于 8.4.27 存在 PHP2Shell 远程代码执行漏洞；只提示不判失败，旧镜像未重建时更新失败会导致停服
+warn_vulnerable_php() {
+    local result
+    result="$(run_docker exec "$1" php -r 'echo PHP_VERSION, " ", version_compare(PHP_VERSION, "8.4.27", "<") ? "vulnerable" : "ok";' 2>/dev/null)" || result=""
+    case "$result" in
+        *" ok") info "应用 PHP 版本：${result% ok}" ;;
+        *" vulnerable") warning "应用 PHP ${result% vulnerable} 存在 PHP2Shell 远程代码执行漏洞（CVE-2026-109618/109619，8.4.27 修复），请在新镜像发布后再次执行 update" ;;
+        *) warning "无法读取应用 PHP 版本，请手动确认不低于 8.4.27（PHP2Shell 漏洞修复版本）" ;;
+    esac
+}
+
 verify_runtime() {
     local attempt=0
     while [ "$attempt" -lt 90 ]; do
@@ -824,6 +835,7 @@ verify_runtime() {
         run_docker logs --tail 120 panbox-search-app 2>/dev/null || true
         return 1
     fi
+    warn_vulnerable_php panbox-search-app
 
     local version
     version="$(mysql_query 'SELECT VERSION()')"

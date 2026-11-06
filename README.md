@@ -92,6 +92,7 @@ chmod +x panbox-search-php84.sh
 - **操作系统**: Linux（推荐 Ubuntu/Debian/CentOS）
 - **Docker**: >= 20.10
 - **Docker Compose**: >= 2.0
+- **应用镜像 PHP**: >= 8.4.27。更低版本存在 PHP2Shell 远程代码执行漏洞（CVE-2026-109618/109619），`update` 结束时会打印应用 PHP 版本，低于 8.4.27 时给出告警；也可执行 `docker exec panbox-search-app php -r 'echo PHP_VERSION;'`（Beta 为 `panbox-search-beta-app`）确认。
 
 ---
 
