@@ -856,6 +856,46 @@ apply_low_memory_defaults() {
     return $changed
 }
 
+# 与镜像 entrypoint 自动档位一致（worker、StartServers、MinSpare、MaxSpare）
+recommended_apache_workers() {
+    local memory_mb
+    memory_mb="$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)"
+    memory_mb="${memory_mb:-0}"
+    if [ "$memory_mb" -gt 0 ] && [ "$memory_mb" -le 1536 ]; then
+        echo "10 2 2 4"
+    elif [ "$memory_mb" -gt 0 ] && [ "$memory_mb" -le 3072 ]; then
+        echo "20 3 3 6"
+    else
+        echo "32 4 4 8"
+    fi
+}
+
+# 3.181 及更早的应用镜像把 APACHE_* 原样写进 Apache 配置，遇到 auto 会启动失败。
+# 拉取镜像后看镜像自带的默认值：不是 auto 时，把 .env 中的 auto 和缺省项（compose 缺省会注入 auto）换成固定档位。
+ensure_apache_tuning_compatible() {
+    local image workers start min_spare max_spare pair key value
+    image="$(run_compose config 2>/dev/null | awk '/^  app:$/ {found=1; next} found && /^  [^ ]/ {found=0} found && /^    image:/ {print $2; exit}' || true)"
+    if [ -n "$image" ] && run_docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$image" 2>/dev/null | grep -qx 'APACHE_SERVER_LIMIT=auto'; then
+        return 0
+    fi
+    cd "$PANBOX_DIR" || return 1
+    read -r workers start min_spare max_spare <<< "$(recommended_apache_workers)"
+    for pair in "APACHE_SERVER_LIMIT=${workers}" "APACHE_MAX_REQUEST_WORKERS=${workers}" \
+        "APACHE_START_SERVERS=${start}" "APACHE_MIN_SPARE_SERVERS=${min_spare}" "APACHE_MAX_SPARE_SERVERS=${max_spare}"; do
+        key="${pair%%=*}"
+        value="$(grep "^${key}=" .env | tail -n 1 | cut -d= -f2- || true)"
+        if [ -n "$value" ] && [ "$value" != "auto" ]; then
+            continue
+        fi
+        if grep -q "^${key}=" .env; then
+            sed "s/^${key}=.*/${pair}/" .env > .env.tmp && mv .env.tmp .env || return 1
+        else
+            echo "$pair" >> .env || return 1
+        fi
+    done
+    info "应用镜像不支持 Apache worker 自动档位，已按服务器内存写入固定档位（${workers} 个 worker）"
+}
+
 write_env_file() {
     cd "$PANBOX_DIR"
 
@@ -1096,6 +1136,7 @@ install_system() {
     write_env_file
     write_compose_file
     run_compose "pull"
+    ensure_apache_tuning_compatible
     run_compose "up -d --remove-orphans"
     show_info
 }
@@ -1114,6 +1155,7 @@ update_system() {
     fi
     write_compose_file || return 1
     run_compose "pull" || return 1
+    ensure_apache_tuning_compatible || return 1
     if [ "$MYSQL_MIGRATION_REQUIRED" = true ] || [ "$MYSQL_RECOVERY_REQUIRED" = true ]; then
         if ! migrate_mysql_57_to_84; then
             error "数据库迁移/恢复未完成；请保留现有目录和备份，排除上方错误后重新执行 update"

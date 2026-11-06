@@ -47,7 +47,7 @@ OPENILINK_BACKEND_CONCURRENCY=8
 MYSQL_INNODB_FLUSH_LOG_AT_TRX_COMMIT=1
 ```
 
-更新时，旧版本固定写入的 `APACHE_*=32/32/4/4/8` 默认值会自动改为 `auto`，自定义过的数值保持不变。
+更新时，旧版本固定写入的 `APACHE_*=32/32/4/4/8` 默认值会自动改为 `auto`，自定义过的数值保持不变。3.181 及更早的应用镜像不认识 `auto`，脚本拉取镜像后会检查镜像自带的默认值，镜像不支持时把 `auto` 和缺省项改为按内存计算的同档位固定值，保证更新后 Apache 能正常启动。
 
 ## 🧪 Beta 测试版部署
 

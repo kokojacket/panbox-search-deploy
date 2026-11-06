@@ -58,6 +58,9 @@ case "${1:-}" in
                 ;;
             pull)
                 ;;
+            config)
+                sed -E 's/\$\{[A-Z_]+:-([^}]*)\}/\1/g' docker-compose.yml
+                ;;
             down)
                 printf '%s\n' false > "$(state_file panbox-search-beta-mysql)"
                 printf '%s\n' false > "$(state_file panbox-search-beta-app)"
@@ -80,6 +83,11 @@ case "${1:-}" in
             *)
                 ;;
         esac
+        ;;
+    image)
+        test "${2:-}" = inspect
+        test "${!#}" = kokojacket/panbox-search:beta
+        if [ "${FAKE_APP_IMAGE_AUTO:-1}" = 1 ]; then echo 'APACHE_SERVER_LIMIT=auto'; else echo 'APACHE_SERVER_LIMIT=32'; fi
         ;;
     inspect)
         container=""
@@ -206,5 +214,30 @@ test -n "$physical_backup"
 tar -tzf "$physical_backup" >/dev/null
 test -f "$physical_backup.sha256"
 gzip -t "$INSTALL_DIR/backups/panbox-search-latest.sql.gz"
+
+# 新镜像支持 auto 时保持 auto；旧镜像不认识 auto，更新后必须写成固定档位（缺省项也要补上）
+for key in APACHE_SERVER_LIMIT APACHE_MAX_REQUEST_WORKERS APACHE_MAX_SPARE_SERVERS; do
+    if grep -Eq "^${key}=[0-9]+$" "$INSTALL_DIR/.env"; then exit 1; fi
+done
+run_update_with_old_image() {
+    PATH="$BIN_DIR:$PATH" \
+    FAKE_DOCKER_STATE="$STATE_DIR" \
+    FAKE_APP_IMAGE_AUTO=0 \
+    VERIFY_STABILITY_DELAY=0 \
+    PANBOX_SEARCH_BETA_SCRIPT_SELF_UPDATED=1 \
+    bash "$SCRIPT_UNDER_TEST" update
+}
+assert_fixed_apache_tuning() {
+    for key in APACHE_SERVER_LIMIT APACHE_MAX_REQUEST_WORKERS APACHE_START_SERVERS APACHE_MIN_SPARE_SERVERS APACHE_MAX_SPARE_SERVERS; do
+        test "$(grep -c "^${key}=" "$INSTALL_DIR/.env")" = 1
+        grep -Eq "^${key}=[0-9]+$" "$INSTALL_DIR/.env"
+    done
+}
+run_update_with_old_image
+assert_fixed_apache_tuning
+grep -v '^APACHE_' "$INSTALL_DIR/.env" > "$INSTALL_DIR/.env.noapache"
+mv "$INSTALL_DIR/.env.noapache" "$INSTALL_DIR/.env"
+run_update_with_old_image
+assert_fixed_apache_tuning
 
 echo 'PASS panbox-search-beta MySQL 5.7 -> 8.4 migration and repeat update flow'
