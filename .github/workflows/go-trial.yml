@@ -24,12 +24,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      PANBOX_GO_DIR: ${{ runner.temp }}/panbox-go
       PANBOX_GO_SKIP_SELF_UPDATE: '1'
       PANBOX_GO_ASSUME_YES: '1'
-      BACKUP: ${{ runner.temp }}/php-backup.sql.gz
     steps:
       - uses: actions/checkout@v4
+
+      # 作业级 env 不能引用 runner 上下文，安装目录与备份路径经 GITHUB_ENV 传给后续步骤
+      - name: 路径
+        run: |
+          echo "PANBOX_GO_DIR=$RUNNER_TEMP/panbox-go" >> "$GITHUB_ENV"
+          echo "BACKUP=$RUNNER_TEMP/php-backup.sql.gz" >> "$GITHUB_ENV"
 
       - name: 离线测试
         run: bash tests/panbox-search-go-test.sh
