@@ -85,6 +85,37 @@ chmod +x panbox-search-php84.sh
 - 安装目录：`/opt/panbox-search-php84`
 - 默认端口：从 `8094` 开始自动查找可用端口
 
+## 🧪 Go 版试用通道
+
+Go 版（`go` 分支）发布到 GHCR 的 `ghcr.io/kokojacket/panbox-search:go`，使用独立安装目录、容器名、网络与端口，不会覆盖正式版、Beta 或 PHP 8.4 验证部署。镜像不含 Apache、PHP、shell，单个 Go 进程即可提供前台、后台、API 与后台任务；微信轮询改为进程内，默认关闭，不再需要独立 Poller。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kokojacket/panbox-search-deploy/main/panbox-search-go.sh -o panbox-search-go.sh
+chmod +x panbox-search-go.sh
+./panbox-search-go.sh install
+```
+
+默认配置：
+
+- 镜像：`ghcr.io/kokojacket/panbox-search:go`（可在 `.env` 的 `PANBOX_IMAGE` 写成 `...:go@sha256:...` 固定摘要）
+- 数据库：`mysql:8.4`，随机生成数据库密码
+- 安装目录：`/opt/panbox-search-go`
+- 默认端口：从 `8095` 开始自动查找可用端口
+- 应用卷由镜像的 `entrypoint --repair-volumes` 单次 root 容器设为 `33:33`，日常服务以非 root 运行
+- 资源档位：`GOMAXPROCS`、`GOMEMLIMIT` 留空时按容器 CPU 与内存自动选择；`APACHE_*`、`PHP_MEMORY_LIMIT` 不再生效
+
+其他命令：`update`、`start`、`stop`、`restart`、`status`、`logs`。
+
+GHCR 新发布的包默认是私有的：需要在 GitHub 的 Packages 设置里把 `panbox-search` 改为公开，或先在服务器上 `docker login ghcr.io`（使用只读 `read:packages` 令牌）。
+
+### 用正式站数据演练
+
+```bash
+./panbox-search-go.sh import /path/to/panbox-search.sql.gz
+```
+
+`import` 只清空 Go 试用通道自己的数据库再导入备份，正式站不受影响。导入后会关闭自动转存调度、临时资源清理、授权心跳、资源检测与微信轮询（`.env` 中的 `PANBOX_JOBS_ENABLED`、`AUTOSAVE_SCHEDULER_ENABLED`、`OPENILINK_POLLER_ENABLED`），避免两套程序同时删除网盘临时资源或抢同一批微信绑定。确认试用通道使用自己的网盘账号和微信绑定后，再在 `.env` 打开并执行 `restart`。
+
 ---
 
 ## 📋 系统要求

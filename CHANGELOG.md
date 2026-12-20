@@ -2,6 +2,13 @@
 
 本文件记录 `deploy` 子仓库的主要变更（含未提交代码）。
 
+## [Unreleased] - 2026-12-20（go-trial 分支，未合并）
+
+### Added
+- 新增 Go 版试用通道 `panbox-search-go.sh`：镜像 `ghcr.io/kokojacket/panbox-search:go`，独立目录 `/opt/panbox-search-go`、默认端口 8095、`mysql:8.4` 与 Redis；随机数据库密码；用镜像的单次 root 容器修复应用卷属主，日常以 33:33 运行；等待镜像自带的 `panbox healthcheck` 通过后打印当前摘要。
+- `import <备份>` 把正式站备份导入试用通道自己的数据库，导入前关闭全部后台任务与进程内微信轮询，避免与正式站同时操作网盘账号和微信绑定。
+- `tests/panbox-search-go-test.sh` 使用假的 docker 离线验证生成的配置、命令顺序与导入保护。
+
 ## [Unreleased] - 2026-11-07
 
 ### Security
