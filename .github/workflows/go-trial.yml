@@ -1,0 +1,123 @@
+name: Go 试用通道实测
+
+# 在一次性 runner 上真实执行 panbox-search-go.sh：用已发布的 ghcr.io/kokojacket/panbox-search:go 安装，
+# 再把 PHP 正式镜像（latest）自动安装出的站点备份导入，核对数据、迁移与后台任务开关，
+# 最后演练重启、更新、停止 Go 后 PHP 站点不受影响。
+on:
+  push:
+    branches: [main, go-trial]
+    paths:
+      - panbox-search-go.sh
+      - tests/panbox-search-go-test.sh
+      - .github/workflows/go-trial.yml
+  pull_request:
+    paths:
+      - panbox-search-go.sh
+      - tests/panbox-search-go-test.sh
+      - .github/workflows/go-trial.yml
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      PANBOX_GO_DIR: ${{ runner.temp }}/panbox-go
+      PANBOX_GO_SKIP_SELF_UPDATE: '1'
+      PANBOX_GO_ASSUME_YES: '1'
+      BACKUP: ${{ runner.temp }}/php-backup.sql.gz
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 离线测试
+        run: bash tests/panbox-search-go-test.sh
+
+      - name: PHP 正式版站点（自动安装 + 演练数据 + 备份）
+        run: |
+          set -euo pipefail
+          docker network create php-site
+          docker run -d --name php-db --network php-site \
+            -e MYSQL_ROOT_PASSWORD=ci-root -e MYSQL_DATABASE=panbox -e MYSQL_USER=panbox -e MYSQL_PASSWORD=ci-pass \
+            mysql:8.4 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+          docker run -d --name php-app --network php-site --restart on-failure -p 127.0.0.1:18090:80 \
+            -e DB_HOST=php-db -e DB_PORT=3306 -e DB_USER=panbox -e DB_PASSWORD=ci-pass -e DB_NAME=panbox \
+            -e DB_PREFIX=qf_ -e SITE_NAME=CI ghcr.io/kokojacket/panbox-search:latest
+          phpsql() { docker exec -i php-db mysql -uroot -pci-root -N -B --default-character-set=utf8mb4 panbox "$@" 2>/dev/null; }
+          for i in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:18090/api 2>/dev/null | grep -q 'Hello World' \
+              && [ "$(phpsql -e 'SELECT COUNT(*) FROM qf_conf' || echo 0)" -gt 0 ]; then
+              break
+            fi
+            [ "$i" = 120 ] && { docker logs --tail 80 php-app; exit 1; }
+            sleep 2
+          done
+          docker exec php-app php -v | head -n 1
+          phpsql <<'SQL'
+          INSERT INTO qf_source (title, formal_title_hash, url, description, is_type, code, source_category_id, create_time, update_time)
+          WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
+          SELECT CONCAT('CI 迁移演练资源 ', i), MD5(LOWER(CONCAT('CI 迁移演练资源 ', i))),
+                 CONCAT('https://pan.quark.cn/s/ci', LPAD(i, 8, '0')), '演练', 0, '', 1,
+                 UNIX_TIMESTAMP() - i * 60, UNIX_TIMESTAMP() - i * 60 FROM n;
+          INSERT INTO qf_source_link (source_id, url, origin_url, is_type, create_time, update_time)
+          SELECT source_id, url, url, 0, create_time, update_time FROM qf_source WHERE title LIKE 'CI 迁移演练资源 %';
+          SQL
+          test "$(phpsql -e 'SELECT COUNT(*) FROM qf_source')" = 200
+          # 与 panbox-search.sh 的逻辑备份参数相同
+          docker exec php-db sh -c 'exec mysqldump -uroot -pci-root --single-transaction --quick --routines --triggers --events --hex-blob --default-character-set=utf8mb4 panbox' 2>/dev/null | gzip > "$BACKUP"
+          ls -l "$BACKUP"
+
+      - name: 安装 Go 试用通道
+        run: |
+          set -euo pipefail
+          bash panbox-search-go.sh install
+          port="$(grep '^APP_PORT=' "$PANBOX_GO_DIR/.env" | cut -d= -f2)"
+          curl -fsS "http://127.0.0.1:$port/api" | grep -q 'Hello World'
+          docker logs panbox-search-go-app 2>&1 | grep -q '自动安装成功'
+
+      - name: 导入 PHP 备份
+        run: |
+          set -euo pipefail
+          bash panbox-search-go.sh import "$BACKUP"
+          gosql() { docker compose -f "$PANBOX_GO_DIR/docker-compose.yml" exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -N -B --default-character-set=utf8mb4 panbox-search "$@"' mysql "$@"; }
+          test "$(gosql -e 'SELECT COUNT(*) FROM qf_source')" = 200
+          test "$(gosql -e 'SELECT COUNT(*) FROM qf_source_link')" = 200
+          test "$(gosql -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'panbox-search' AND TABLE_NAME LIKE 'qf\_as\_%'")" -gt 0
+          for key in PANBOX_JOBS_ENABLED AUTOSAVE_SCHEDULER_ENABLED OPENILINK_POLLER_ENABLED; do
+            grep -qx "$key=false" "$PANBOX_GO_DIR/.env"
+          done
+          port="$(grep '^APP_PORT=' "$PANBOX_GO_DIR/.env" | cut -d= -f2)"
+          curl -fsS "http://127.0.0.1:$port/api" | grep -q 'Hello World'
+          curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' "http://127.0.0.1:$port/qfadmin" | grep -Eq '^302 .*/qfadmin/saas_auth/login'
+          docker logs panbox-search-go-app 2>&1 | tail -n 30
+
+      - name: 重启、更新与停止（PHP 站点不受影响）
+        run: |
+          set -euo pipefail
+          wait_healthy() {
+            for i in $(seq 1 90); do
+              [ "$(docker inspect --format '{{.State.Health.Status}}' panbox-search-go-app)" = healthy ] && return 0
+              sleep 2
+            done
+            docker logs --tail 80 panbox-search-go-app
+            return 1
+          }
+          bash panbox-search-go.sh restart
+          sleep 5
+          wait_healthy
+          bash panbox-search-go.sh update
+          bash panbox-search-go.sh status
+          bash panbox-search-go.sh stop
+          curl -fsS http://127.0.0.1:18090/api | grep -q 'Hello World'
+          test "$(docker exec -i php-db mysql -uroot -pci-root -N -B panbox -e 'SELECT COUNT(*) FROM qf_source' 2>/dev/null)" = 200
+          bash panbox-search-go.sh start
+          wait_healthy
+
+      - name: 失败时的日志
+        if: failure()
+        run: |
+          docker ps -a
+          docker logs --tail 120 panbox-search-go-app || true
+          docker logs --tail 60 panbox-search-go-mysql || true
+          docker logs --tail 80 php-app || true
