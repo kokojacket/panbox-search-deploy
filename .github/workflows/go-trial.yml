@@ -79,6 +79,8 @@ jobs:
           port="$(grep '^APP_PORT=' "$PANBOX_GO_DIR/.env" | cut -d= -f2)"
           curl -fsS "http://127.0.0.1:$port/api" | grep -q 'Hello World'
           docker logs panbox-search-go-app 2>&1 | grep -q '自动安装成功'
+          # .env 的 GOGC 留空时用镜像默认 50
+          docker logs panbox-search-go-app 2>&1 | grep '运行档位' | tail -n 1 | grep -q 'GOGC=50'
 
       - name: 导入 PHP 备份
         run: |
@@ -107,10 +109,18 @@ jobs:
             docker logs --tail 80 panbox-search-go-app
             return 1
           }
+          last_tuning() { docker logs panbox-search-go-app 2>&1 | grep '运行档位' | tail -n 1; }
+          # 显式 GOGC 优先于镜像默认
+          grep -qx 'GOGC=' "$PANBOX_GO_DIR/.env"
+          sed -i 's/^GOGC=$/GOGC=100/' "$PANBOX_GO_DIR/.env"
           bash panbox-search-go.sh restart
           sleep 5
           wait_healthy
+          last_tuning | grep -q 'GOGC=100'
+          sed -i 's/^GOGC=100$/GOGC=/' "$PANBOX_GO_DIR/.env"
           bash panbox-search-go.sh update
+          wait_healthy
+          last_tuning | grep -q 'GOGC=50'
           bash panbox-search-go.sh status
           bash panbox-search-go.sh stop
           curl -fsS http://127.0.0.1:18090/api | grep -q 'Hello World'
