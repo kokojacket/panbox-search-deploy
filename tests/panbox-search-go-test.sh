@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # panbox-search-go.sh 的离线测试：用假的 docker 记录调用，不需要 Docker 守护进程。
 set -euo pipefail
+# 调用方环境（如 CI 实测工作流）里的开关不能影响离线断言
+unset PANBOX_GO_ASSUME_YES PANBOX_GO_DIR PANBOX_IMAGE APP_PORT MYSQL_PASSWORD MYSQL_ROOT_PASSWORD
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TMP_DIR="$(mktemp -d)"
