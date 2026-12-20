@@ -7,7 +7,7 @@
 
 set -euo pipefail
 
-SCRIPT_VERSION="2026.12.20.1"
+SCRIPT_VERSION="2026.12.20.2"
 SELF_UPDATE_RESTARTED_ENV="PANBOX_SEARCH_GO_SCRIPT_SELF_UPDATED"
 SCRIPT_URLS=(
     "https://gh-proxy.org/https://raw.githubusercontent.com/kokojacket/panbox-search-deploy/main/panbox-search-go.sh"
@@ -218,6 +218,8 @@ EOF
     # 留空时按容器 CPU 与内存上限自动选择。
     ensure_env GOMAXPROCS ""
     ensure_env GOMEMLIMIT ""
+    # 留空时镜像取 GOGC=50（稳态内存更低，CPU 多约 8%）；写 100 恢复 Go 默认。
+    ensure_env GOGC ""
     # 后台任务：自动转存调度、临时资源清理、授权心跳、资源检测、进程内微信轮询。
     # 导入正式库副本时 import 会把它们全部关掉，避免与正式站同时操作网盘账号和微信绑定。
     ensure_env PANBOX_JOBS_ENABLED true
@@ -252,6 +254,7 @@ services:
       - REDIS_PREFIX=${REDIS_PREFIX:-panbox-go:}
       - GOMAXPROCS=${GOMAXPROCS:-}
       - GOMEMLIMIT=${GOMEMLIMIT:-}
+      - GOGC=${GOGC:-}
       - PANBOX_JOBS_ENABLED=${PANBOX_JOBS_ENABLED:-true}
       - AUTOSAVE_SCHEDULER_ENABLED=${AUTOSAVE_SCHEDULER_ENABLED:-true}
       - OPENILINK_POLLER_ENABLED=${OPENILINK_POLLER_ENABLED:-false}

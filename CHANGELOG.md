@@ -8,6 +8,8 @@
 - 新增 Go 版试用通道 `panbox-search-go.sh`：镜像 `ghcr.io/kokojacket/panbox-search:go`，独立目录 `/opt/panbox-search-go`、默认端口 8095、`mysql:8.4` 与 Redis；随机数据库密码；用镜像的单次 root 容器修复应用卷属主，日常以 33:33 运行；等待镜像自带的 `panbox healthcheck` 通过后打印当前摘要。
 - `import <备份>` 把正式站备份导入试用通道自己的数据库，导入前关闭全部后台任务与进程内微信轮询，避免与正式站同时操作网盘账号和微信绑定。
 - `tests/panbox-search-go-test.sh` 使用假的 docker 离线验证生成的配置、命令顺序与导入保护。
+- `.github/workflows/go-trial.yml` 在 runner 上真实执行：用已发布的 `:go` 镜像安装，导入 PHP 正式镜像自动安装出的站点备份并核对数据、迁移与后台任务开关，再演练重启、更新、停止与启动，确认 PHP 站点不受影响。
+- `.env` 新增 `GOGC`（留空时镜像取 50，写 100 恢复 Go 默认），脚本版本 `2026.12.20.2`。
 
 ## [Unreleased] - 2026-11-07
 
